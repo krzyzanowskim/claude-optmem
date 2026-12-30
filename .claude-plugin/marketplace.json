@@ -1,0 +1,15 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "optmem",
+  "description": "OptMem permanent memory for Claude Code.",
+  "owner": {
+    "name": "Marcin Krzyzanowski"
+  },
+  "plugins": [
+    {
+      "name": "optmem",
+      "description": "OptMem permanent memory for Claude Code, sharing stores with pi-optmem.",
+      "source": "./"
+    }
+  ]
+}

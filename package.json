@@ -1,0 +1,14 @@
+{
+  "name": "claude-optmem",
+  "version": "0.1.0",
+  "description": "OptMem permanent memory for Claude Code, sharing stores with pi-optmem",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.18.0 <23.0.0 || >=23.6.0"
+  },
+  "scripts": {
+    "test": "node --test memo.test.ts test/*.test.ts"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "optmem",
+  "version": "0.1.0",
+  "description": "OptMem permanent memory for Claude Code, sharing stores with pi-optmem.",
+  "author": {
+    "name": "Marcin Krzyzanowski"
+  },
+  "userConfig": {
+    "autoNote": {
+      "type": "boolean",
+      "title": "Auto-note",
+      "description": "Distill durable facts from exchanges into global or project memory after turns.",
+      "default": true
+    },
+    "autoNap": {
+      "type": "boolean",
+      "title": "Auto-compress",
+      "description": "Compress memory blocks in a background process instead of interrupting you.",
+      "default": true
+    },
+    "model": {
+      "type": "string",
+      "title": "Background model",
+      "description": "Model alias or id for background auto-note and auto-compress calls.",
+      "default": "haiku"
+    }
+  }
+}
