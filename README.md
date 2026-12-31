@@ -1,13 +1,13 @@
 # claude-optmem
 
-[OptMem](https://github.com/VictorTaelin/OptMem) permanent memory for **Claude Code**, sharing the same memory stores and byte-identical `memo.ts` engine as [pi-optmem](https://github.com/krzyzanowskim/pi-optmem). Both work together side by side on the same projects: memories saved in Pi are recalled in Claude Code and vice versa.
+[OptMem](https://github.com/VictorTaelin/OptMem) permanent memory for Claude Code. It shares the same memory stores and byte-identical `memo.ts` engine as [pi-optmem](https://github.com/krzyzanowskim/pi-optmem): install either or both, and memories saved in one are recalled in the other.
 
-Installing this plugin is the whole setup: `memo.ts` is bundled, stores self-initialize on first use, and no Python, PATH edits, or CLAUDE.md changes are needed.
+Installing this plugin is the whole setup. `memo.ts` is bundled, stores create themselves on first use, and you don't need Python, PATH edits, or CLAUDE.md changes.
 
 ## Requirements
 
-- **Node.js >= 22.18 (or >= 23.6 on Node 23; Node 23.0–23.5 predate default type stripping)** — runs TypeScript directly (check with `node --version`).
-- **Claude Code >= 2.1.358** (tested on 2.1.358; relies on `--safe-mode` and exec-form plugin hook `args`).
+- Node.js 22.18+ or 23.6+ (Node 23.0–23.5 predate default TypeScript stripping). Check with `node --version`.
+- Claude Code >= 2.1.358 (uses `--safe-mode` and exec-form hook `args`).
 
 ## Install
 
@@ -25,7 +25,7 @@ claude plugin marketplace add ~/Devel/claude-optmem
 claude plugin install optmem@optmem
 ```
 
-Try it in one session without installing:
+To try it in one session without installing:
 
 ```bash
 claude --plugin-dir ~/Devel/claude-optmem
@@ -33,19 +33,62 @@ claude --plugin-dir ~/Devel/claude-optmem
 
 Start a new Claude Code session after installing so the hooks and MCP server load.
 
+## Claude Desktop
+
+[Anthropic's plugin support matrix](https://claude.com/docs/plugins/platform-support#compare-component-support-by-app) decides what each Desktop surface loads:
+
+| Surface | Support |
+|---|---|
+| Code tab (Claude Code) | Full plugin: hooks, `memo` tool, and `/optmem:optmem`. Entrypoint is `claude-desktop`, which this plugin treats as interactive, so background jobs run. |
+| Chat tab | Ignores plugin hooks and local plugin MCP servers. Run `src/mcp-server.ts` as a standalone MCP server (below) if you want `memo` in Chat. |
+| Cowork tab | Anthropic's docs say local Cowork sessions load hooks and local MCP servers, but `~/.optmem` path sharing depends on Cowork's execution environment. Code tab is the tested path. |
+
+### Code tab
+
+Desktop's local Code sessions and the terminal read the same `~/.claude` settings files. Run the install commands in `## Install` from a shell with user scope, or add the marketplace once with `claude plugin marketplace add krzyzanowskim/claude-optmem` and install from Desktop. In Desktop, click `+` next to the prompt box, pick Add plugins (or Plugins → Browse plugins), find optmem, and choose User scope.
+
+Start a new local Code session afterwards. Open sessions connect the new MCP server right away, but `SessionStart` hooks that inject memory only run when a session starts. Local installs don't reach cloud sessions.
+
+### Chat tab (`memo` tool only)
+
+To use `memo` in plain Chat, add this entry to `"mcpServers"` in `claude_desktop_config.json` (Desktop **Settings → Developer → Edit Config**, or `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS). Keep your other entries.
+
+```json
+"memo": {
+  "command": "/absolute/path/to/node",
+  "args": ["/absolute/path/to/claude-optmem/src/mcp-server.ts"],
+  "env": {
+    "CLAUDE_CODE_ENTRYPOINT": "print"
+  }
+}
+```
+
+1. Point `"command"` at a Node >= 22.18 binary (`which node`) and `"args"` at `src/mcp-server.ts` in your checkout. Use absolute paths, since Desktop doesn't inherit your shell's `PATH`.
+2. Leave `"CLAUDE_CODE_ENTRYPOINT": "print"` in `env`. Without hooks running a background compressor, this makes `memo note` and `memo wake` return `nap` tasks to Claude instead of hiding them.
+3. Quit and reopen Desktop (`⌘Q` on macOS).
+
+Chat gets no startup memory snapshot and no auto-note. Ask Claude to use `memo` to recall or save facts, and pass `scope: "global"`. A project scope in Chat resolves from `CLAUDE_PROJECT_DIR` (or the server's working directory). To pin Chat's project store to one repo, add `"CLAUDE_PROJECT_DIR": "/path/to/repo"` to `env`.
+
 ## What you get
 
-Two memory stores so projects don't mix:
+- **Global store** (`~/.optmem/memory`, or `$MEMORY_DIR`): your preferences and cross-project facts, loaded everywhere.
+- **Project store** (`~/.optmem/projects/<slug>-<hash>`, keyed by git root): facts about one project, loaded only there.
 
-- **Global** (`~/.optmem/memory`, or `$MEMORY_DIR` if set): user preferences and cross-project facts, loaded everywhere.
-- **Project** (`~/.optmem/projects/<slug>-<hash>`, scoped to the git root): project-specific facts, loaded only in that project.
+A `SessionStart` hook injects both stores on startup, resume, `/clear`, and compaction within a ~7 KB budget, split fairly between them. Lines that don't fit are left out with a pointer to load them with the `memo` tool's `wake` command. No snapshot files are written outside the stores, so `delete` never leaves stale copies behind.
 
-Both snapshots are injected into context on session start, resume, clear, and compaction via a `SessionStart` hook. Installing [pi-optmem](https://github.com/krzyzanowskim/pi-optmem#install) in Pi alongside this plugin lets you use Pi and Claude Code in the same repo at the same time: both tools share these exact store directories and coordinate writes with `memo.ts` store locks and atomic `napGuarded` summary checks. Background auto-note/compress switches are configured separately per tool, while the memory stores themselves are fully shared.
+Pi and Claude Code share these store directories safely through store locks and guarded summary checks. Background switches are configured separately in each tool.
 
-- **`memo` MCP tool** — the agent records (`note`), replaces (`supersede`), erases (`delete`), searches (`recall` by regex, `search` by keywords), compresses (`nap`), and navigates (`zoom`, `wake`) either store with a `scope` argument (`"project"` default, `"global"` for cross-project facts).
-- **Auto-note** — after a turn with a substantive user exchange, a detached background worker distills at most one durable fact into the right store.
-- **Auto-compress** — pending memory-tree compressions run in that background worker so you aren't interrupted with `nap` tasks.
-- **`/optmem:optmem` command** — status and switches, plus `recall` and `config`.
+The plugin adds:
+
+- `memo` MCP tool: `note`, `supersede`, `delete`, `recall` (regex), `search` (ranked keywords), `nap`, `zoom`, and `wake`, with `scope: "project"` (default) or `"global"`.
+- Auto-note: after a substantive exchange, a background worker saves at most one durable fact to the right store.
+- Auto-compress: pending memory compressions run in the background instead of interrupting you with `nap` tasks.
+
+The slash command is `/optmem:optmem` (Claude Code namespaces plugin commands, so it isn't `/optmem`):
+
+- `/optmem:optmem` shows store paths, sizes, switches, background backoff and errors, and IDs of recent auto-notes (never their text).
+- `/optmem:optmem recall <regex>` searches both stores.
+- `/optmem:optmem config [global] [NAME=VALUE …]` shows or changes store sizes like `WAKE_LINES`.
 
 ## Settings
 
@@ -55,45 +98,35 @@ Both snapshots are injected into context on session start, resume, clear, and co
 | `autoNap` | `autonap on\|off` | on |
 | `model` | `model <alias-or-id>\|default` | `haiku` |
 
-Plugin defaults can be set with `/plugin` or `claude plugin configure optmem` (delivered to hooks as `CLAUDE_PLUGIN_OPTION_*` env vars, which hooks cache for `/optmem:optmem` and CLI-spawned workers whose Bash environment may not carry them). `/optmem:optmem` overrides them in `~/.optmem/claude-settings.json`. If that file is invalid JSON, auto-note and auto-compress fail safe to **off** (status warns about the file) and settings commands refuse to overwrite it until you fix or remove it.
+Set defaults with `/plugin` or `claude plugin configure optmem`, and overrides with `/optmem:optmem`, which writes `~/.optmem/claude-settings.json`. If that file contains invalid JSON, auto-note and auto-compress turn off until you fix or delete it; settings commands won't overwrite a broken file.
 
-`/optmem:optmem` arguments are passed to the CLI through a quoted heredoc, so regexes containing `|`, `$`, quotes, backticks, or globs are never shell-interpreted. Its permission rule pre-approves only the exact `optmem-cli.ts` invocation (`Bash(node "${CLAUDE_PLUGIN_ROOT}/src/optmem-cli.ts" *)`), and passes `--project-cwd=${CLAUDE_PROJECT_DIR}` so `config` always edits the session project store even after `cd` into a nested repo.
+`/optmem:optmem` passes arguments through a quoted heredoc so `|`, `$`, quotes, and backticks in regexes are never run by the shell. Its permission rule pre-approves only `node "${CLAUDE_PLUGIN_ROOT}/src/optmem-cli.ts"`, and passes `--project-cwd=${CLAUDE_PROJECT_DIR}` so `config` targets the session's project store even after Claude `cd`s into a subdirectory.
 
-The hook fills a ~7 KB inline budget with each store's newest memory lines, giving each store a fair share and redistributing unused share to stores with older lines left (small stores inline in full and an oversized store does not drop to 0 injected lines when budget allows). Any older lines that do not fit are omitted with a pointer to load them live via the `memo` tool's `wake` command with that store's `scope` (following pagination until "You are awake."). While background auto-compress is healthy, `memo wake` and `memo note` outputs also omit trailing compression tasks. No memory snapshot files are written to disk, so `delete` never leaves stale copies in plugin files.
+## Background jobs and safety
 
-Claude Code namespaces plugin commands as `<plugin>:<command>`, so the slash command is `/optmem:optmem` (not bare `/optmem`).
-
-Other `/optmem:optmem` forms:
-
-- `/optmem:optmem` — store paths, sizes, switches, background failure/backoff details, and recent auto-note IDs (never note text).
-- `/optmem:optmem recall <regex>` — regex search across both stores.
-- `/optmem:optmem config [global] [NAME=VALUE …]` — show or change store sizes (e.g. `WAKE_LINES=300`).
-
-## How background jobs work (and why they are safe)
-
-- The `Stop` hook never blocks your turn: it spawns a detached `node` worker and returns immediately.
-- The worker calls `claude -p --safe-mode --no-session-persistence --model <model> --tools ""` with the prompt on stdin. `--safe-mode` disables hooks, plugins, MCP, and CLAUDE.md inside the helper call so it cannot recurse — while keeping your existing OAuth/keychain credentials (unlike `--bare`). `--tools ""` gives the helper no tools. Each helper call has a 120-second hard timeout (`killSignal: "SIGKILL"`, override milliseconds via `CLAUDE_OPTMEM_MODEL_TIMEOUT_MS`; keep it under 180000 so the compression run lock cannot expire mid-call). If `claude` is not on the hook's `PATH`, set `CLAUDE_OPTMEM_CLAUDE_BIN` to the executable path used for background helpers (hooks must inherit that env var, or set it via user environment before launching Claude Code).
-- Auto-note and auto-compress are decoupled so a compression never blocks a note. Only compression takes the non-blocking `worker.run.lock` directory lock (`mkdir`/`rmdir` with 180-second mtime TTL refreshed between model calls; each model call has a 120-second timeout); if another compressor holds it, compression waits for a later trigger while notes still run immediately. A short `state.lock` mutex (60s TTL, bounded acquire timeout that throws rather than running unlocked; hooks hold it at most once per hook) serializes millisecond state/session updates. Auto-note markers advance atomically before the model call and `memo.ts` locks store writes.
-- Auto-note tracks the last processed transcript entry UUID per session (entries ending in `/exit` or tool results still work as positions). SessionStart on `startup`, `resume`, `clear`, and `compact` resets the marker to the current transcript end so pre-session history is never re-distilled. Short turns under 80 characters keep their marker so they accumulate into a later turn rather than being dropped. Active-branch transcripts follow `parentUuid` links. If a rewind moves the marker off the active branch, the worker walks back to the nearest shared ancestor and distills only exchanges after it (new turns included, pre-rewind history not re-sent). Session state files are pruned by age (30 days), never by session count.
-- Compression backoff is tracked **per store** (keyed by store directory) with exponential backoff (1 minute up to 30 minutes); a failing global store never blocks project compression, and changing `model` or re-enabling a switch resets backoffs.
-- When auto-compress is off **or** a store's background compression has recorded failures (until a compression succeeds or a summary is submitted via `memo`), the due compression is handed to the agent once per block range via session start and `UserPromptSubmit` hooks, and `memo note` returns the full compression task instead of stripping it. While background compression is healthy, `memo note` returns just the short confirmation.
-- Store load/init failures emit a `systemMessage` and a context warning without hiding the healthy store. Unscoped `recall`/`search` return healthy store results plus a per-store error note. If the plugin state directory is unwritable, compression still runs (protected by `memo.ts` store locks), status warns `state directory not writable`, and the session-start hook reports it via `systemMessage` and hands due compressions to the agent. `/optmem:optmem status` shows note and per-store compression backoff times and last error messages.
+- The `Stop` hook spawns a detached worker and returns immediately, so it never blocks your turn.
+- Workers run `claude -p --safe-mode --no-session-persistence --model <model> --tools ""`. `--safe-mode` turns off hooks, plugins, MCP, and CLAUDE.md inside the helper so it can't recurse, while keeping your OAuth login (`--bare` loses that login). `--tools ""` gives the helper no tools. Each model call has a 120-second timeout; override it in milliseconds with `CLAUDE_OPTMEM_MODEL_TIMEOUT_MS` (keep it under 180000, the compression lock's TTL).
+- If `claude` isn't on the hook's `PATH`, set `CLAUDE_OPTMEM_CLAUDE_BIN` to its absolute path before launching Claude Code.
+- Only one compression runs at a time, and it never blocks auto-note. Summaries are submitted with `memo.ts`'s `napGuarded`, which checks inside the store lock that the block hasn't changed since the model read it. If you edited or superseded a memory while the model worked, that summary is discarded.
+- Failed compressions back off exponentially per store (1 minute up to 30 minutes). Backoff resets when a compression succeeds, when you change `model` or re-enable a switch, or when you submit a summary with `memo nap`. A failing global store doesn't block project compression.
+- When auto-compress is off or a store's background compression is failing, hooks hand pending compressions to the agent instead (once per block range), and `memo note` includes the `nap` task. While background compression is healthy, `note` and `wake` leave those tasks out.
+- In headless sessions (`claude -p` and `sdk-*` entrypoints), memory snapshots are still injected and compressions are handed to the agent, but no background model calls run.
+- If a store fails to load or the state directory isn't writable, hooks warn via `systemMessage` without hiding the healthy store.
 
 ## Good to know
 
-- These stores match `pi-optmem`'s TypeScript `memo.ts`, **not** Python OptMem's layout. Don't point the Python `memo` CLI at them.
-- Like pi-optmem, background auto-note and auto-compress are disabled in headless sessions (`CLAUDE_CODE_ENTRYPOINT` starting with `sdk` or equal to `print`) and run for other entrypoints (interactive `cli` or unset). In headless `claude -p` and SDK sessions snapshots are still injected and due compressions are handed to the agent via hooks, but no background model calls or workers are spawned. Background helper calls always set `CLAUDE_OPTMEM_WORKER=1` and run with `--safe-mode` and `killSignal: "SIGKILL"` so they cannot recurse or overrun their timeout.
-- `memo.ts` carries no license from upstream OptMem; it is included with attribution to Victor Taelin. See `LICENSE`.
+- These stores use pi-optmem's TypeScript `memo.ts` layout, not Python OptMem's. Don't point the Python `memo` CLI at them.
+- Keep `memo.ts` byte-identical to `pi-optmem/memo.ts` when changing the engine.
 
 ## Development
 
 ```bash
-node --test memo.test.ts test/*.test.ts   # direct node test runner (no npm network check)
+node --test memo.test.ts test/*.test.ts
 claude plugin validate .
 ```
 
-Tests run `memo.test.ts` (including atomic `napGuarded` concurrency and stale-content tests, shared byte-for-byte with `pi-optmem`) plus adapter tests using temp `HOME` directories and a shared fake `claude` fixture binary. They never touch your real `~/.optmem` stores.
+Tests use temporary `HOME` and store directories plus a fake `claude` binary (`test/fixtures/fake-claude.mjs`), so they never touch your real `~/.optmem` stores.
 
 ## License
 
-Original adapter code and tests are MIT; see `LICENSE`. `memo.ts` is excluded from the MIT grant, as explained there.
+Original adapter code and tests are MIT; see `LICENSE`. `memo.ts` carries no license from upstream OptMem and is included with attribution to Victor Taelin.
