@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "optmem",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "description": "OptMem permanent memory for Claude Code, sharing stores with pi-optmem.",
   "author": {
     "name": "Marcin Krzyzanowski"
