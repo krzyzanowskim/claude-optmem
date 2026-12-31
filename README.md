@@ -1,6 +1,6 @@
 # claude-optmem
 
-[OptMem](https://github.com/VictorTaelin/OptMem) permanent memory for **Claude Code**, sharing the same memory stores and `memo.ts` engine as [pi-optmem](https://github.com/krzyzanowskim/pi-optmem). Memories saved in Pi are recalled in Claude Code and vice versa.
+[OptMem](https://github.com/VictorTaelin/OptMem) permanent memory for **Claude Code**, sharing the same memory stores and byte-identical `memo.ts` engine as [pi-optmem](https://github.com/krzyzanowskim/pi-optmem). Both work together side by side on the same projects: memories saved in Pi are recalled in Claude Code and vice versa.
 
 Installing this plugin is the whole setup: `memo.ts` is bundled, stores self-initialize on first use, and no Python, PATH edits, or CLAUDE.md changes are needed.
 
@@ -10,6 +10,13 @@ Installing this plugin is the whole setup: `memo.ts` is bundled, stores self-ini
 - **Claude Code >= 2.1.358** (tested on 2.1.358; relies on `--safe-mode` and exec-form plugin hook `args`).
 
 ## Install
+
+From GitHub:
+
+```bash
+claude plugin marketplace add krzyzanowskim/claude-optmem
+claude plugin install optmem@optmem
+```
 
 From a local checkout:
 
@@ -33,7 +40,7 @@ Two memory stores so projects don't mix:
 - **Global** (`~/.optmem/memory`, or `$MEMORY_DIR` if set): user preferences and cross-project facts, loaded everywhere.
 - **Project** (`~/.optmem/projects/<slug>-<hash>`, scoped to the git root): project-specific facts, loaded only in that project.
 
-Both snapshots are injected into context on session start, resume, clear, and compaction via a `SessionStart` hook.
+Both snapshots are injected into context on session start, resume, clear, and compaction via a `SessionStart` hook. Installing [pi-optmem](https://github.com/krzyzanowskim/pi-optmem#install) in Pi alongside this plugin lets you use Pi and Claude Code in the same repo at the same time: both tools share these exact store directories and coordinate writes with `memo.ts` store locks and atomic `napGuarded` summary checks. Background auto-note/compress switches are configured separately per tool, while the memory stores themselves are fully shared.
 
 - **`memo` MCP tool** — the agent records (`note`), replaces (`supersede`), erases (`delete`), searches (`recall` by regex, `search` by keywords), compresses (`nap`), and navigates (`zoom`, `wake`) either store with a `scope` argument (`"project"` default, `"global"` for cross-project facts).
 - **Auto-note** — after a turn with a substantive user exchange, a detached background worker distills at most one durable fact into the right store.
