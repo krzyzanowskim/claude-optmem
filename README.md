@@ -115,6 +115,7 @@ Set defaults with `/plugin` or `claude plugin configure optmem`, and overrides w
 
 ## Good to know
 
+- `memo` failures the agent handles itself are hidden from the transcript; `ctrl+o` shows them. Errors you need to fix, such as a broken `config` or a locked store, stay visible.
 - These stores use pi-optmem's TypeScript `memo.ts` layout, not Python OptMem's. Don't point the Python `memo` CLI at them.
 - Keep `memo.ts` byte-identical to `pi-optmem/memo.ts` when changing the engine.
 

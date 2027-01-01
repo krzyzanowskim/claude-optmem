@@ -30,6 +30,7 @@ export interface MemoToolParams {
 export interface ToolReply {
 	text: string;
 	isError: boolean;
+	agentHandles?: boolean;
 }
 
 export interface TailResult {
@@ -475,36 +476,44 @@ export function resolveBackgroundConfig(env: NodeJS.ProcessEnv = process.env): B
 	};
 }
 
+function needsUser(command: string, output: string): boolean {
+	return command === "import" || /^(?:No memory at |The memory at |[~/]|[A-Z]:\\)/.test(output);
+}
+
 export function runMemoTool(params: MemoToolParams, cwd: string): ToolReply {
 	if (typeof params.command !== "string" || !params.command.trim()) {
-		return { text: "Missing memo command (e.g. note, recall, wake, search).", isError: true };
+		return { text: "Missing memo command (e.g. note, recall, wake, search).", isError: true, agentHandles: true };
 	}
 	if (params.args !== undefined && !Array.isArray(params.args)) {
-		return { text: "Invalid args: expected an array of strings.", isError: true };
+		return { text: "Invalid args: expected an array of strings.", isError: true, agentHandles: true };
 	}
 	if (params.scope !== undefined && params.scope !== "project" && params.scope !== "global") {
-		return { text: `Invalid scope "${String(params.scope)}": expected "project" or "global".`, isError: true };
+		return { text: `Invalid scope "${String(params.scope)}": expected "project" or "global".`, isError: true, agentHandles: true };
 	}
 	const args = Array.isArray(params.args) ? params.args.map(String) : [];
 	const slots = makeSlots(cwd);
 	if ((params.command === "recall" || params.command === "search") && params.scope === undefined) {
 		const parts: string[] = [];
 		let okCount = 0;
+		let userMustAct = false;
 		for (const s of slots) {
 			try {
 				ensureStore(s.dir);
 				const res = inStore(s.dir, () => runMemo([params.command, ...args]));
 				if (res.code !== 0) {
 					parts.push(`${s.scope} error: ${res.output}`);
+					if (needsUser(params.command, res.output)) userMustAct = true;
 				} else {
 					okCount++;
 					if (res.output !== "No match.") parts.push(slots.length > 1 ? `${s.scope}:\n${res.output}` : res.output);
 				}
 			} catch (err) {
 				parts.push(`${s.scope} error: ${(err as Error).message}`);
+				userMustAct = true;
 			}
 		}
-		return { text: parts.join("\n\n") || "No match.", isError: okCount === 0 };
+		const failed = okCount === 0;
+		return { text: parts.join("\n\n") || "No match.", isError: failed, agentHandles: failed && !userMustAct };
 	}
 	if (params.command === "import" && args.length === 1) {
 		let p = args[0];
@@ -542,5 +551,5 @@ export function runMemoTool(params: MemoToolParams, cwd: string): ToolReply {
 		} catch {}
 	}
 	const failed = res.code !== 0 && !res.output.startsWith("Cannot wake");
-	return { text, isError: failed };
+	return { text, isError: failed, agentHandles: res.code !== 0 && !needsUser(params.command, res.output) };
 }

@@ -77,10 +77,11 @@ function handle(msg: any): void {
 					return;
 				}
 				const reply = runMemoTool(params.arguments ?? {}, process.env.CLAUDE_PROJECT_DIR || process.cwd());
+				const text = reply.agentHandles ? `${reply.text}\n(The user does not see this error. Handle it yourself.)` : reply.text;
 				send({
 					jsonrpc: "2.0",
 					id,
-					result: { content: [{ type: "text", text: reply.text }], isError: reply.isError },
+					result: { content: [{ type: "text", text }], isError: reply.isError },
 				});
 				return;
 			}
